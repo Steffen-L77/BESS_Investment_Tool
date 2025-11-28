@@ -1,173 +1,219 @@
-############################################################
-#   STREAMLIT APP — REGULATION DATABASE + EDITOR (STEP 1)
-#   This version includes:
-#   - Editable regulation database
-#   - JSON persistent storage
-#   - Regulation viewer + admin editor
-############################################################
+###########################################
+#   B2B BATTERY INVESTMENT MVP – STREAMLIT
+#   Author: ChatGPT
+###########################################
 
 import streamlit as st
+import pandas as pd
+import numpy as np
 import json
-import os
 
-st.set_page_config(page_title="B2B Battery — Regulation DB", layout="wide")
+st.set_page_config(page_title="B2B Battery Investment Tool",
+                   layout="wide")
 
-############################################################
-# --------- Storage Location for Regulation DB -------------
-############################################################
+##############################################
+# --------- INITIAL DATA STRUCTURES ----------
+##############################################
 
-REG_DB_FILE = "regulations.json"
+COUNTRIES = [
+    "Germany", "Italy", "United Kingdom",
+    "Spain", "France", "Belgium",
+    "Netherlands", "Poland"
+]
 
-# If no file exists → create it
-DEFAULT_DATA = {
+# ----------------------------------------------
+# Regulation Database (placeholder, editable)
+# ----------------------------------------------
+
+REGULATIONS = {
     "Germany": {
-        "storage_definition": "Storage is non-consuming asset",
         "grid_fees": "Medium",
         "market_access": "Full",
         "connection_time": 24,
-        "curtailment_compensation": "Yes",
-        "value_stacking_allowed": True
+        "reg_score": 0.78
     },
     "Italy": {
-        "storage_definition": "Storage classified as dispatchable",
         "grid_fees": "Low",
         "market_access": "High",
         "connection_time": 18,
-        "curtailment_compensation": "Yes",
-        "value_stacking_allowed": True
+        "reg_score": 0.85
     },
     "United Kingdom": {
-        "storage_definition": "Storage exempt from double-charging",
         "grid_fees": "Medium",
         "market_access": "High",
         "connection_time": 20,
-        "curtailment_compensation": "No",
-        "value_stacking_allowed": True
+        "reg_score": 0.80
     },
     "Spain": {
-        "storage_definition": "Storage recognized in grid code",
         "grid_fees": "High",
         "market_access": "Medium",
         "connection_time": 20,
-        "curtailment_compensation": "Partial",
-        "value_stacking_allowed": True
-    }
+        "reg_score": 0.70
+    },
+    "France": {
+        "grid_fees": "Medium",
+        "market_access": "Medium",
+        "connection_time": 22,
+        "reg_score": 0.68
+    },
+    "Belgium": {
+        "grid_fees": "High",
+        "market_access": "Medium",
+        "connection_time": 26,
+        "reg_score": 0.65
+    },
+    "Netherlands": {
+        "grid_fees": "High",
+        "market_access": "Medium",
+        "connection_time": 28,
+        "reg_score": 0.62
+    },
+    "Poland": {
+        "grid_fees": "Low",
+        "market_access": "Low",
+        "connection_time": 30,
+        "reg_score": 0.55
+    },
 }
 
-############################################################
-# --------- Helper Functions ------------------------------
-############################################################
+# --------------------------------------------------
+# Market Value / Revenue Inputs (simple MVP values)
+# --------------------------------------------------
 
-def load_database():
-    """Load regulation DB from JSON file."""
-    if not os.path.exists(REG_DB_FILE):
-        with open(REG_DB_FILE, "w") as f:
-            json.dump(DEFAULT_DATA, f, indent=4)
-        return DEFAULT_DATA
+MARKET_VALUES = {
+    "Germany": {"fcr": 75_000, "arbitrage": 45_000},
+    "Italy": {"fcr": 90_000, "arbitrage": 55_000},
+    "United Kingdom": {"fcr": 70_000, "arbitrage": 50_000},
+    "Spain": {"fcr": 60_000, "arbitrage": 40_000},
+    "France": {"fcr": 55_000, "arbitrage": 35_000},
+    "Belgium": {"fcr": 58_000, "arbitrage": 30_000},
+    "Netherlands": {"fcr": 50_000, "arbitrage": 28_000},
+    "Poland": {"fcr": 45_000, "arbitrage": 27_000},
+}
 
-    with open(REG_DB_FILE, "r") as f:
-        return json.load(f)
+# --------------------------------------------------
+# Project Pipeline (placeholder)
+# --------------------------------------------------
+
+PROJECTS = pd.DataFrame([
+    ["Germany", "RWE BESS #1", 100, 200, "2027", "RWE"],
+    ["Italy", "Enel Storage Hub", 80, 160, "2026", "Enel"],
+    ["Spain", "Iberdrola FlexBattery", 50, 100, "2027", "Iberdrola"],
+    ["United Kingdom", "Harmony Grid Battery", 150, 300, "2025", "Harmony Energy"],
+], columns=["Country", "Project", "MW", "MWh", "COD", "Developer"])
 
 
-def save_database(data):
-    """Save regulation DB to JSON file."""
-    with open(REG_DB_FILE, "w") as f:
-        json.dump(data, f, indent=4)
+##############################################
+# --------- SCORING ENGINE -------------------
+##############################################
+
+def calculate_country_score(country):
+    reg = REGULATIONS[country]["reg_score"]
+    fcr_value = MARKET_VALUES[country]["fcr"] / 100_000  # normalize
+    arbitrage_value = MARKET_VALUES[country]["arbitrage"] / 60_000
+
+    # simple saturation proxy:
+    pipeline_size = PROJECTS[PROJECTS["Country"] == country]["MW"].sum()
+    saturation = 1 - min(pipeline_size / 500, 1)  # 500 MW saturation threshold
+
+    score = (
+        0.2 * reg +
+        0.3 * fcr_value +
+        0.3 * arbitrage_value +
+        0.2 * saturation
+    )
+
+    return round(score * 100, 1)
 
 
-############################################################
-# --------- APP LAYOUT ------------------------------------
-############################################################
+##############################################
+# --------- VALUE STACK SIMULATOR ------------
+##############################################
 
-st.title("🔋 Regulation Database — B2B Battery Investment Tool")
+def simulate_value_stack(country, mw, hours):
+    fcr = MARKET_VALUES[country]["fcr"] * mw
+    arbitrage = MARKET_VALUES[country]["arbitrage"] * mw * (hours / 2)
 
-# Load DB
-db = load_database()
+    total = fcr + arbitrage
 
-tabs = st.tabs(["📘 Browse Regulation Data", "🛠 Admin Editor"])
+    return {
+        "FCR revenue": f"{fcr:,.0f} € / year",
+        "Arbitrage revenue": f"{arbitrage:,.0f} € / year",
+        "Total revenue": f"{total:,.0f} € / year"
+    }
 
-############################################################
-# --------- TAB 1: Browse Regulations ----------------------
-############################################################
+
+##############################################
+# --------- STREAMLIT UI ---------------------
+##############################################
+
+st.title("🔋 B2B Battery Investment Decision Tool (MVP)")
+
+tabs = st.tabs(["🏁 Country Ranking", "📘 Country Details",
+                "📈 Revenue Simulator", "📂 Project Pipeline"])
+
+##########################################################
+# TAB 1 — COUNTRY RANKING
+##########################################################
 
 with tabs[0]:
-    st.header("📘 Country Regulation Overview")
+    st.header("📊 Country Attractiveness Ranking")
 
-    selected_country = st.selectbox("Select a country", list(db.keys()))
+    scores = {c: calculate_country_score(c) for c in COUNTRIES}
+    df_scores = pd.DataFrame(scores.items(), columns=["Country", "Score"])
+    df_scores = df_scores.sort_values(by="Score", ascending=False)
 
-    st.subheader(f"⚖ Regulation Details — {selected_country}")
-    st.json(db[selected_country])
+    st.dataframe(df_scores, use_container_width=True)
 
-############################################################
-# --------- TAB 2: Admin Editor ---------------------------
-############################################################
+    st.subheader("Map View (Simple Heatmap)")
+    st.map(pd.DataFrame({
+        "lat": [52.5, 41.9, 54.8, 40.4, 48.8, 50.8, 52.3, 52.2],
+        "lon": [13.4, 12.5, -1.5, -3.7, 2.3, 4.3, 5.2, 21.0],
+        "Country": COUNTRIES
+    }))
+
+##########################################################
+# TAB 2 — COUNTRY DETAIL PAGE
+##########################################################
 
 with tabs[1]:
-    st.header("🛠 Regulation Editor (Admin)")
+    st.header("📘 Country Details")
 
-    password = st.text_input("Enter admin password", type="password")
+    country = st.selectbox("Select a country", COUNTRIES)
 
-    if password != "admin123":
-        st.warning("Enter password: **admin123** to make changes.")
-        st.stop()
+    st.subheader("📝 Regulation Overview")
+    st.json(REGULATIONS[country])
 
-    st.success("Admin mode activated!")
+    st.subheader("💰 Market Values")
+    st.json(MARKET_VALUES[country])
 
-    country = st.selectbox("Select country to edit", list(db.keys()))
+    st.subheader("📦 Existing Project Pipeline")
+    st.dataframe(PROJECTS[PROJECTS["Country"] == country])
 
-    st.subheader(f"Editing regulations for {country}")
+    st.subheader("⭐ Country Score")
+    st.metric(label="Investment Score", value=calculate_country_score(country))
 
-    # Editable fields
-    with st.form(f"edit_{country}"):
+##########################################################
+# TAB 3 — REVENUE SIMULATOR
+##########################################################
 
-        storage_definition = st.text_area(
-            "Storage Definition",
-            value=db[country].get("storage_definition", "")
-        )
+with tabs[2]:
+    st.header("📈 Battery Value-Stack Simulator")
 
-        grid_fees = st.selectbox(
-            "Grid Fees",
-            ["Low", "Medium", "High"],
-            index=["Low", "Medium", "High"].index(db[country]["grid_fees"])
-        )
+    sim_country = st.selectbox("Country", COUNTRIES)
+    mw = st.slider("Battery Size (MW)", 10, 200, 50)
+    hours = st.slider("Storage Duration (hours)", 1, 4, 2)
 
-        market_access = st.selectbox(
-            "Market Access",
-            ["Low", "Medium", "High", "Full"],
-            index=["Low", "Medium", "High", "Full"].index(db[country]["market_access"])
-        )
+    results = simulate_value_stack(sim_country, mw, hours)
 
-        connection_time = st.number_input(
-            "Connection Time (months)",
-            1, 60,
-            db[country]["connection_time"]
-        )
+    st.subheader("Revenue Output")
+    st.json(results)
 
-        curtailment = st.selectbox(
-            "Curtailment Compensation",
-            ["Yes", "No", "Partial"],
-            index=["Yes", "No", "Partial"].index(db[country]["curtailment_compensation"])
-        )
+##########################################################
+# TAB 4 — PROJECT PIPELINE
+##########################################################
 
-        stacking = st.checkbox(
-            "Value Stacking Allowed",
-            value=db[country]["value_stacking_allowed"]
-        )
+with tabs[3]:
+    st.header("📂 Complete Project Pipeline")
 
-        submitted = st.form_submit_button("💾 Save Changes")
-
-        if submitted:
-            db[country] = {
-                "storage_definition": storage_definition,
-                "grid_fees": grid_fees,
-                "market_access": market_access,
-                "connection_time": connection_time,
-                "curtailment_compensation": curtailment,
-                "value_stacking_allowed": stacking
-            }
-
-            save_database(db)
-            st.success(f"Regulation data for {country} saved!")
-
-
-
+    st.dataframe(PROJECTS, use_container_width=True)
